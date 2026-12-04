@@ -1,13 +1,13 @@
 # xmip-core-transport-azure-event-grid
 
-Azure Event Grid transport: a topic key over the REST API — publish a Stream as one wire event to a topic, receive as the webhook a subscription delivers to, answering the validation handshake — a topic endpoint is a Location. A technology of [xmip-core-transport](https://github.com/IlleNilsson/xmip-core-transport).
+Azure Event Grid transport: a topic key over the REST API — publish a Stream as one wire event to a topic, receive as the webhook a subscription delivers to, answering the validation handshake — a topic endpoint is a Location. A technology of [xmip-core-transport](https://github.com/xmip-io/xmip-core-transport).
 
 A Send Location publishes with the topic key its `secret = "<name>"` names: a `password` secret kept in the Administration Database and never in configuration, sent in `aeg-sas-key` and read at each publish, so a key set again reaches the next publish without a restart (ADR-0019, amendment 2026-10-29; ADR-0015, amendment 2026-11-25). A Send Location presenting a Party's `api-key` identity (ADR-0019 clause 3) publishes with that identity's key instead: the topic key goes as it is, naming nobody, so it is an API key, not an access key that signs. A Receive Location presents nothing: it is the webhook Event Grid connects to.
 
 ## The WireEvent is the event capability's
 
 The event a Stream travels in is
-[xmip-core-event](https://github.com/IlleNilsson/xmip-core-event)'s
+[xmip-core-event](https://github.com/xmip-io/xmip-core-event)'s
 `wire::WireEvent` — its attributes, its JSON format, `data_base64`
 for bytes — written and read there once (ADR-0065 clause 3), and a
 published event's identity is minted by xmip-core's one generator. This
@@ -32,4 +32,4 @@ What a Location of this technology is configured with is two `const`s in its `de
 ## Verification
 
 The included workflow is manual-only and calls the versioned shared workflow at
-`IlleNilsson/.github@v1`.
+`xmip-io/.github@v1`.
