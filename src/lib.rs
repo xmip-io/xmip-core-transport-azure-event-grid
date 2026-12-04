@@ -103,10 +103,12 @@ pub struct EventGridTransport {
     /// The webhook's listener a Receive Location keeps, and the
     /// connections Event Grid keeps on it.
     inbound: Inbound,
-    /// The secret a Send Location names, the topic key it publishes with,
-    /// read at each request (ADR-0019, amendment 2026-10-29; ADR-0015,
-    /// amendment 2026-11-25); `key` where it names none.
-    secret: Option<transport::Secured>,
+    /// The identity a Send Location presents — its own secret or a Party's
+    /// `api-key` identity — whose secret is the topic key it publishes
+    /// with, read at each request (ADR-0019, amendments 2026-10-29 and
+    /// 2026-12-03; ADR-0015, amendment 2026-11-25); `key` where it presents
+    /// none.
+    presenting: Option<transport::Presenting>,
 }
 
 #[cfg(feature = "default")]
@@ -123,7 +125,7 @@ impl EventGridTransport {
             timeout: None,
             connections: Connections::new(),
             inbound: Inbound::new(),
-            secret: None,
+            presenting: None,
         }
     }
 
@@ -143,13 +145,22 @@ impl EventGridTransport {
     }
 
     /// The client this transport publishes through, presenting the topic
-    /// key the Location's secret holds, read now, or this transport's own
-    /// where it names none.
+    /// key a Party's identity says, or the one the Location's secret
+    /// holds, read now, or this transport's own where it names none.
     ///
     /// # Errors
-    /// Where the secret is not set, or is not a password.
+    /// Where the secret is not set, or is not a password, or its presenter
+    /// refuses it.
     pub fn client(&self) -> Result<Client> {
-        let key = transport::secured::presented(self.secret.as_ref(), &self.key, self.name())?;
+        let secure = net::Endpoint::parse(&self.topic_url).is_ok_and(|topic| topic.secure());
+        let channel = transport::Channel::protected_if(secure);
+        let presenting = self.presenting.as_ref();
+        let framed = transport::Frame::Key;
+        let said = transport::presenting::said_in(presenting, framed, "", &channel, self.name())?;
+        let key = match said {
+            Some(key) => key,
+            None => transport::presenting::presented(presenting, &self.key, self.name())?,
+        };
         let client = Client::new(&key).sharing(self.connections.clone());
         Ok(match self.timeout {
             Some(timeout) => client.timing_out_after(timeout),
@@ -290,7 +301,7 @@ impl Configured for EventGridTransport {
     }
 
     fn configured(address: &str, settings: &Read) -> Result<Self> {
-        // The topic key is the Location's secret (`secured_by`).
+        // The topic key is the identity it is handed (`presenting`).
         let mut transport = Self::new(address);
         if let Some(listen) = settings.optional_text("listen") {
             transport = transport.listening_at(listen);
@@ -318,11 +329,16 @@ impl Configured for EventGridTransport {
         self.inbound.bound(|| self.bind()).map(Some)
     }
 
-    /// The topic key the Location's secret holds, presented in
+    /// The topic key goes as it is, in `aeg-sas-key`, naming nobody beside
+    /// it: a key carried in a header, `api-key` (ADR-0050 section 3), never
+    /// an access key that signs.
+    const FRAMES: &'static [transport::Frame] = &[transport::Frame::Key];
+
+    /// The topic key the identity's secret holds, presented in
     /// `aeg-sas-key` with each publish. A Receive Location presents
     /// nothing: it is the webhook Event Grid connects to.
-    fn secured_by(mut self, secret: transport::Secured) -> Result<Self> {
-        self.secret = Some(secret);
+    fn presenting(mut self, presenting: transport::Presenting) -> Result<Self> {
+        self.presenting = Some(presenting);
         Ok(self)
     }
 }
@@ -497,7 +513,7 @@ mod tests {
         let near = EventGridTransport::open(&topic, Applies::Send, &[])
             .expect("built")
             .timing_out_after(Duration::from_secs(2))
-            .secured_by(kept.secured("partner-x.grid"))
+            .presenting(kept.presenting("partner-x.grid"))
             .expect("Event Grid presents the topic key");
         let unset = near.send("", b"x").expect_err("not set yet");
         assert!(
@@ -509,6 +525,34 @@ mod tests {
         assert_matches!(
             far_end.join().expect("thread"),
             Event::Published(event) if envelope::data(&event) == b"keyed"
+        );
+
+        // A Party's api-key identity publishes with its own key.
+        let party_key = Kept::drawn();
+        kept.set("party-x.grid", xcore::SecretKind::Password, &party_key);
+        let (listener, address) = socket::bind_tcp("127.0.0.1:0").expect("bind");
+        let mut session = node("http://x/api/events", &party_key).session();
+        let far_end = std::thread::spawn(move || session.serve_one(&listener).expect("served"));
+        let party = kept.party(
+            "party-x",
+            &[(transport::Frame::Key, "party-x", "party-x.grid")],
+        );
+        assert!(
+            !format!("{party:?}").contains(&party_key),
+            "never its secret"
+        );
+        let topic = format!("http://{address}/api/events");
+        let by_party = EventGridTransport::open(&topic, Applies::Send, &[])
+            .expect("built")
+            .timing_out_after(Duration::from_secs(2))
+            .presenting(party)
+            .expect("Event Grid presents the Party's key");
+        by_party
+            .send("", b"party")
+            .expect("presented the Party's key");
+        assert_matches!(
+            far_end.join().expect("thread"),
+            Event::Published(event) if envelope::data(&event) == b"party"
         );
     }
 

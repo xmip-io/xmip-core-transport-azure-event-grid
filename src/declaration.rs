@@ -7,7 +7,8 @@ use xcore::settings::{Applies, Kind, Presence, Setting, Settings};
 /// Send Location publishes to,
 /// `https://<topic>.<region>-1.eventgrid.azure.net/api/events`. The topic
 /// key is the Location's `secret`, a password secret the Administration
-/// Database keeps, never a setting.
+/// Database keeps, never a setting, or a Party's `api-key` identity's
+/// (ADR-0019 clause 3).
 pub const SETTINGS: &Settings = &Settings {
     technology: env!("CARGO_PKG_NAME"),
     settings: &[
