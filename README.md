@@ -1,33 +1,44 @@
 # xmip-core-transport-azure-event-grid
 
-Azure Event Grid transport: a topic key over the REST API — publish a Stream as one wire event to a topic, receive as the webhook a subscription delivers to, answering the validation handshake — a topic endpoint is a Location. A technology of [xmip-core-transport](https://github.com/xmip-io/xmip-core-transport).
+Azure Event Grid transport: a topic, and subscriptions that deliver what is published to it, to a webhook among other places. One event is one Stream, its id kept beside it. A Send Location publishes a Stream as one wire event to a topic endpoint with the topic key; a Receive Location is the webhook a subscription delivers to: it answers the validation handshake Event Grid opens with, then takes each event as a Stream. A topic endpoint is a Location. A technology of [xmip-core-transport](https://github.com/xmip-io/xmip-core-transport).
 
-A Send Location publishes with the topic key its `secret = "<name>"` names: a `password` secret kept in the Administration Database and never in configuration, sent in `aeg-sas-key` and read at each publish, so a key set again reaches the next publish without a restart (ADR-0019, amendment 2026-10-29; ADR-0015, amendment 2026-11-25). A Send Location presenting a Party's `api-key` identity (ADR-0019 clause 3) publishes with that identity's key instead: the topic key goes as it is, naming nobody, so it is an API key, not an access key that signs. A Receive Location presents nothing: it is the webhook Event Grid connects to.
+The endpoint, the target parser, HTTP itself and the judgment of an answer come from [xmip-core-transport-http](https://github.com/xmip-io/xmip-core-transport-http) (ADR-0044); this technology takes nothing of [xmip-core-transport-azure](https://github.com/xmip-io/xmip-core-transport-azure).
 
-## The WireEvent is the event capability's
+## The wire event is the event capability's
 
-The event a Stream travels in is
-[xmip-core-event](https://github.com/xmip-io/xmip-core-event)'s
-`wire::WireEvent` — its attributes, its JSON format, `data_base64`
-for bytes — written and read there once (ADR-0065 clause 3), and a
-published event's identity is minted by xmip-core's one generator. This
-crate carried a second one of its own, with its own JSON writer and reader
-and its own identifiers, until 2026-09-26. What stays here is Event Grid's
-(`envelope`): the `se.xmip.stream` type a Stream is published under, the
-one-mebibyte ceiling an event keeps and the share of it the envelope takes,
-and a Stream's bytes out of an event another publisher wrote.
+The event a Stream travels in is [xmip-core-event](https://github.com/xmip-io/xmip-core-event)'s `wire::WireEvent`, the Event wire form, version 1.0, that Event Grid and Xmip both follow: its attributes, its JSON format, `data_base64` for bytes, written and read there once (ADR-0065 clause 3), and a published event's identity is minted by xmip-core's one generator. What stays here is Event Grid's (`envelope`): the `se.xmip.stream` type a Stream is published under, the one-mebibyte ceiling an event keeps and the share of it the envelope takes (`ceiling`), and a Stream's bytes out of an event another publisher wrote. A Stream travels as `data_base64`, so nothing is refused for its content.
 
-Requests go on connections kept between them (`http::endpoint::Connections`, offering HTTP/1.1): the transport holds them and hands them to every client it makes, so a call costs one exchange and not a connect, a TLS handshake and a `Connection: close`, as it did until 2026-09-27.
+## Sending and receiving
 
-A Receive Location keeps its listener, bound as its transport is opened (`Configured::listening`; on its first receive until 2026-11-16), and the connections senders keep open on it (`http::inbound::Inbound`): each receive takes the next request from whichever sends first, where until 2026-09-27 each receive bound a listener of its own, answered one request with `Connection: close`, and refused a request that came between two receives. A request that is not a delivery is answered at once, its caller turned away, and the receive goes on for the others (ADR-0018, amendment 2026-11-13).
+A Send Location publishes one `POST` per Stream to its topic endpoint, `https://<topic>.<region>-1.eventgrid.azure.net/api/events`, or to the topic endpoint URL a target names. Requests go on connections kept between them (`http::endpoint::Connections`, offering HTTP/1.1). A publish carries no deduplication key, so a send is at least once.
 
-## Acknowledged after the receive cycle
+A Receive Location keeps its listener at its `listen` address, bound as its transport is opened (`Configured::listening`), and the connections Event Grid keeps open on it (`http::inbound::Inbound`): each receive takes the next request from whichever connection posts first, one event or a batch. Before it delivers anything Event Grid proves the webhook willing, and the webhook answers at once: an `OPTIONS` naming its origin in `WebHook-Request-Origin` for a wire event subscription, a `SubscriptionValidation` event's code echoed as `validationResponse` for an Event Grid schema one (`webhook`). A request that is not a delivery is answered at once, its caller turned away, and the receive goes on for the others (ADR-0018, amendment 2026-11-13). The origin URI is the event's source, the topic endpoint it was published to, with the event id as its fragment. A topic is not claimed.
 
-Event Grid waits on its connection for the answer to a delivery until the runtime's whole receive cycle has ended for every event in it (runtime-model section 5): `200` where every event was accepted; `503` where any failed, and Event Grid delivers the whole batch again by its retry policy — events of it already accepted arrive twice, at-least-once and never a loss; otherwise, where any was refused, `401` (a sender not identified) or `400`, the statuses Event Grid does not retry for a webhook (its `403` and `422` it would), so the batch is not delivered again: its accepted events are Xmip's and its refused ones refused for good (`batch::status`). The validation handshake and the subscription validation are answered at once. No round trip is added: the answer is the one Event Grid always waited for, only later.
+## Acknowledgement
+
+Event Grid waits on its connection for the answer to a delivery until the runtime's whole receive cycle has ended for every event in it (runtime-model section 5; `batch::status`):
+
+- **Every event accepted**: `200`.
+- **Any failed**: `503`, and Event Grid delivers the whole batch again by its retry policy; events of it already accepted arrive twice, at least once and never a loss.
+- **Otherwise, any refused**: `401` (a sender not identified) or `400`, the statuses Event Grid does not retry for a webhook (its `403` and `422` it would), so the batch is not delivered again: its accepted events are Xmip's and its refused ones refused for good.
+
+No round trip is added: the answer is the one Event Grid always waited for, only later.
+
+## Security
+
+- **The wire.** A send goes over Xmip's TLS (Transport Layer Security), [xmip-core-library-tls](https://github.com/xmip-io/xmip-core-library-tls), where the topic endpoint is `https://`, through the http technology's, which the `tls` feature turns on and the service links; an `http://` endpoint, a stand-in's, is in the clear. A receive listens in the clear (`EventGridTransport::bind`, `transport::socket::bind_tcp`), whatever the feature.
+- **What it presents.** A Send Location presents the topic key in the `aeg-sas-key` header with each publish (`Configured::FRAMES`, `Key`; `client::KEY_HEADER`): a key carried in a header, naming nobody beside it, an API key and not an access key that signs. The key is the Location's own `secret`, a `password` secret, or a Party's `api-key` identity (ADR-0019 clause 3), presented by [xmip-core-authenticate-api-key](https://github.com/xmip-io/xmip-core-authenticate-api-key), which the service links wherever it links Event Grid (ADR-0019, amendment 2026-12-05), as `transport::presenting::said_in` reads it, told whether TLS protects the connection. It is read at each publish, so a key set again reaches the next publish without a restart (ADR-0019, amendment 2026-10-29; ADR-0015, amendment 2026-11-25). A Receive Location is the webhook Event Grid connects to, and presents nothing.
+- **The far end** (`Session`) expects one topic key, compared in constant time, and answers another `401 Unauthorized`.
+- **Not spoken yet.** An HTTPS webhook: Event Grid delivers only to one, so no subscription of Azure's reaches a Receive Location that listens in the clear ([webhook event handlers](https://learn.microsoft.com/azure/event-grid/handler-webhooks); open problem 278).
 
 ## The declaration
 
-What a Location of this technology is configured with is two `const`s in its `declaration` module, `src/declaration.rs`, beside the code, which `Configured` reads (ADR-0064, amendment 2026-11-26): `declaration::SETTINGS`, `listen` and `timeout`, and `SCHEMES`, `azure-event-grid`. Built with its `declaration` feature alone (`--no-default-features --features declaration`), the crate is those and nothing more: its code and every crate the code is built on — the event capability's `WireEvent`, the http technology, and with it TLS — are behind the default feature, and `tls`, which is code, turns the default on with it. So the library the surfaces load carries it without the code, through the gathering crate xmip-core-declaration (open problem 48), and the language server and the desktop suggest and check an Event Grid Location's settings though no node in their process loaded the technology. `test/Declaration.Test.ps1` in the estate holds that the declaration builds nothing the transport capability does not.
+`src/declaration.rs` declares the settings and the scheme, `azure-event-grid`, which `Configured` reads; the crate builds with its `declaration` feature alone, as the capability's guide says: [The declaration](https://github.com/xmip-io/xmip-core-transport/blob/main/doc/adding-a-transport.md#the-declaration).
+
+| setting | side | default | what it sets |
+| --- | --- | --- | --- |
+| `listen` | receive | required | the host and port deliveries are listened for at |
+| `timeout` | both | optional | how long an endpoint that stops answering is waited on |
 
 ## Verification
 
