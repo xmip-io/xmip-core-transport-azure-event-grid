@@ -358,20 +358,16 @@ mod tests {
 
     #[test]
     fn event_grid_declares_its_settings_and_reads_through_them() {
-        use xcore::settings::Given;
-        assert_eq!(
-            EventGridTransport::SETTINGS.problems(),
-            Vec::<String>::new()
-        );
-        let text = |name: &str, value: &str| (name.to_string(), Given::Text(value.to_string()));
+        use xcore::settings::given;
+        EventGridTransport::SETTINGS.assert_sound();
         let topic = "https://orders.westeurope-1.eventgrid.azure.net/api/events";
-        let sent = EventGridTransport::open(topic, Applies::Send, &[text("timeout", "5s")])
+        let sent = EventGridTransport::open(topic, Applies::Send, &[given("timeout", "5s")])
             .expect("built");
         assert_eq!(sent.topic_url, topic);
         assert_eq!(sent.timeout, Some(Duration::from_secs(5)));
         assert!(sent.key.is_empty(), "the key is the Location's secret");
         let received =
-            EventGridTransport::open(topic, Applies::Receive, &[text("listen", "0.0.0.0:8443")])
+            EventGridTransport::open(topic, Applies::Receive, &[given("listen", "0.0.0.0:8443")])
                 .expect("built");
         assert_eq!(received.bind, "0.0.0.0:8443");
         let Err(refused) = EventGridTransport::open(topic, Applies::Receive, &[]) else {
