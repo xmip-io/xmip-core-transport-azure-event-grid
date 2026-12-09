@@ -128,7 +128,7 @@ pub fn push(webhook_url: &str, request: Request, timeout: Option<Duration>) -> R
     let stream = endpoint::connect(&endpoint, timeout)?;
     let response = net::http::exchange(stream, &request)?;
     let status = response.status;
-    if (200..300).contains(&status) {
+    if http::status::succeeded(status) {
         return Ok(response);
     }
     let message = format!("the webhook answered {status}");
