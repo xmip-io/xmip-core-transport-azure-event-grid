@@ -84,7 +84,7 @@ use transport::error::Result;
 #[cfg(feature = "default")]
 use transport::socket;
 #[cfg(feature = "default")]
-use transport::{Arrived, Configured, Directions, Taken, Transport};
+use transport::{Arrived, Configured, Directions, Taken, Transport, configured::Keeping};
 #[cfg(feature = "default")]
 pub use webhook::Delivery;
 #[cfg(feature = "default")]
@@ -333,11 +333,14 @@ impl Configured for EventGridTransport {
         Ok(transport)
     }
 
-    /// Each caller's turn on the webhook's listener taking at most `turn`.
-    fn turning_within(mut self, turn: Duration) -> Self {
-        self.inbound = self.inbound.turning_within(turn);
-        self
-    }
+    /// The webhook every receive takes from, bound where a Receive
+    /// Location listens ([`EventGridTransport::bind`]), and each caller's
+    /// turn on its listener.
+    const KEPT: Option<Keeping<Self>> = Some(Keeping {
+        kept: |me| &me.inbound,
+        kept_mut: |me| &mut me.inbound,
+        bind: Self::bind,
+    });
 
     /// Each callers turn on a Receive Location, and an HTTP/2 peers frames
     /// in a span both ways, counted on clock.
@@ -345,12 +348,6 @@ impl Configured for EventGridTransport {
         self.inbound = self.inbound.timed_by(clock);
         self.connections = self.connections.timed_by(clock);
         self
-    }
-
-    /// The webhook every receive takes from, bound where a Receive
-    /// Location listens ([`EventGridTransport::bind`]).
-    fn listening(&self) -> Result<Option<&str>> {
-        self.inbound.bound(|| self.bind()).map(Some)
     }
 
     /// The topic key goes as it is, in `aeg-sas-key`, naming nobody beside
