@@ -77,12 +77,14 @@ impl Client {
     /// refused or could not be reached.
     pub fn publish(&self, topic_url: &str, event: &WireEvent) -> Result<()> {
         let endpoint = Endpoint::parse(topic_url)?;
-        let request = Request::new("POST", endpoint.path())
-            .query("api-version", API_VERSION)
-            .header("Host", &endpoint.authority())
-            .header(KEY_HEADER, &self.key)
-            .header("Content-Type", STRUCTURED)
-            .body(envelope::json(event)?.to_string().as_bytes());
+        let request = Request {
+            body: envelope::json(event)?.to_string().into_bytes(),
+            ..Request::new("POST", endpoint.path())
+                .query("api-version", API_VERSION)
+                .header("Host", &endpoint.authority())
+                .header(KEY_HEADER, &self.key)
+                .header("Content-Type", STRUCTURED)
+        };
         let answer = self
             .connections
             .exchange(&endpoint, self.timeout, Offer::Http11, &request)?;

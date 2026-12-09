@@ -308,7 +308,7 @@ impl Transport for EventGridTransport {
 
     fn send_from(&self, target: &str, outgoing: transport::Outgoing<'_>) -> Result<()> {
         ceiling::within(outgoing.len(), ceiling(), "one Event Grid event carries")?;
-        let bytes: &[u8] = &outgoing.gather()?;
+        let bytes = outgoing.gather()?.into_owned();
         let topic_url = self.resolve(target);
         self.client()?
             .publish(topic_url, &envelope::stream(topic_url, bytes))

@@ -153,9 +153,10 @@ impl Session {
 
 fn refused(status: u16, code: &str, message: &str) -> (Event, Response) {
     let body = json!({ "error": { "code": code, "message": message } });
-    let response = Response::new(status)
-        .header("Content-Type", "application/json")
-        .body(body.to_string().as_bytes());
+    let response = Response {
+        body: body.to_string().into_bytes(),
+        ..Response::new(status).header("Content-Type", "application/json")
+    };
     (Event::Refused(code.to_string()), response)
 }
 
@@ -197,7 +198,7 @@ mod tests {
         assert_eq!(response.status, 400);
         let (_, response) = session.answer(&publish("key", br#"{"specversion":"0.3"}"#));
         assert_eq!(response.status, 400);
-        let too_big = envelope::json(&stream("s", &vec![0; EVENT_CEILING]))
+        let too_big = envelope::json(&stream("s", vec![0; EVENT_CEILING]))
             .expect("written")
             .to_string();
         let (taken, response) = session.answer(&publish("key", too_big.as_bytes()));

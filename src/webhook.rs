@@ -65,9 +65,10 @@ pub fn parse(request: &Request) -> Result<(Delivery, Response)> {
             .and_then(Value::as_str)
             .ok_or_else(|| protocol_error("a validation with no validationCode"))?;
         let answer = json!({ "validationResponse": code }).to_string();
-        let response = Response::new(200)
-            .header("Content-Type", "application/json")
-            .body(answer.as_bytes());
+        let response = Response {
+            body: answer.into_bytes(),
+            ..Response::new(200).header("Content-Type", "application/json")
+        };
         return Ok((Delivery::Validation(code.to_string()), response));
     }
     let events = match &body {
@@ -83,10 +84,12 @@ pub fn parse(request: &Request) -> Result<(Delivery, Response)> {
 /// # Errors
 /// What `envelope::json` refuses.
 pub fn deliver(path: &str, event: &WireEvent) -> Result<Request> {
-    Ok(Request::new("POST", path)
-        .header("Content-Type", STRUCTURED)
-        .header("aeg-event-type", "Notification")
-        .body(envelope::json(event)?.to_string().as_bytes()))
+    Ok(Request {
+        body: envelope::json(event)?.to_string().into_bytes(),
+        ..Request::new("POST", path)
+            .header("Content-Type", STRUCTURED)
+            .header("aeg-event-type", "Notification")
+    })
 }
 
 /// The far end's side: the request Event Grid makes to deliver `events`
