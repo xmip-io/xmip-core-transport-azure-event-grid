@@ -1,4 +1,13 @@
 #![forbid(unsafe_code)]
+#![cfg_attr(
+    not(test),
+    warn(
+        clippy::arithmetic_side_effects,
+        clippy::indexing_slicing,
+        reason = "reads bytes a Party sent: a length or offset that does not fit is refused, \
+                  never a panic; a test indexes what it checked, and its panic is its failure"
+    )
+)]
 
 //! Streams that travel as wire events through an Event Grid topic. One
 //! event is one Stream, its id kept beside it.
@@ -109,6 +118,21 @@ pub struct EventGridTransport {
     /// 2026-12-03; ADR-0015, amendment 2026-11-25); `key` where it presents
     /// none.
     presenting: Option<transport::Presenting>,
+}
+
+/// Its topic key is a secret, so never shown.
+#[cfg(feature = "default")]
+impl std::fmt::Debug for EventGridTransport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EventGridTransport")
+            .field("topic_url", &self.topic_url)
+            .field("bind", &self.bind)
+            .field("timeout", &self.timeout)
+            .field("connections", &self.connections)
+            .field("inbound", &self.inbound)
+            .field("presenting", &self.presenting)
+            .finish_non_exhaustive()
+    }
 }
 
 #[cfg(feature = "default")]
@@ -466,8 +490,8 @@ mod tests {
             // One publish; then the handshake, and the delivery.
             let published = session.serve_one(&listener).expect("served");
             session.validate(&webhook_url).expect("validated");
-            let event = session.events().into_iter().next().expect("one event");
-            session.deliver(&webhook_url, &event).expect("delivered");
+            let event = session.events().first().expect("one event");
+            session.deliver(&webhook_url, event).expect("delivered");
             published
         });
         near.send("", &[0, 0xff, b'\r', b'\n'])
@@ -573,11 +597,11 @@ mod tests {
                 .expect_err("no scheme")
                 .retryable
         );
-        assert!(
+        assert_matches!(
             node("http://x/api/events", "k")
                 .listening_at("not an address")
-                .receive()
-                .is_err()
+                .receive(),
+            Err(_)
         );
     }
 
@@ -612,28 +636,16 @@ mod tests {
         );
         assert_eq!(grid.name(), "azure-event-grid");
         assert_eq!(grid.ceiling(), Some(ceiling()));
-        assert!(grid.refuses(&[0xff]).is_none());
-    }
-
-    /// The System Tests' edge payloads, written here so the crate does not
-    /// depend on them, and one at the brim.
-    fn edge_payloads() -> Vec<(&'static str, Vec<u8>)> {
-        vec![
-            ("empty", Vec::new()),
-            ("one byte", vec![0x2a]),
-            ("every byte", (0..=255).collect()),
-            ("nul run", vec![0; 512]),
-            ("high bytes", vec![0xff; 512]),
-            ("crlf storm", b"\r\n".repeat(400)),
-            ("the brim", vec![b'x'; ceiling()]),
-        ]
+        assert_matches!(grid.refuses(&[0xff]), None);
     }
 
     #[test]
     fn the_loopback_returns_the_edge_payloads_whole_and_refuses_over_the_brim() {
         let grid = EventGridTransport::loopback();
-        for (name, payload) in edge_payloads() {
-            assert!(grid.refuses(&payload).is_none(), "{name}");
+        let mut edges = transport::payload::edge_payloads();
+        edges.push(("the brim", vec![b'x'; ceiling()]));
+        for (name, payload) in edges {
+            assert_matches!(grid.refuses(&payload), None, "{name}");
             let arrived = grid.round(&payload).expect(name);
             assert_eq!(arrived.bytes, payload, "{name}");
         }

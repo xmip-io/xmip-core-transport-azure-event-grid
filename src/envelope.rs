@@ -72,6 +72,7 @@ pub fn origin(event: &WireEvent) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::assert_matches;
 
     #[test]
     fn a_stream_is_written_as_the_schema_wants_it_and_reads_back_whole() {
@@ -110,13 +111,13 @@ mod tests {
         let bare = json!({"specversion": "1.0", "type": "t", "source": "s", "id": "1"});
         assert_eq!(data(&read(&bare).expect("read")), [] as [u8; 0]);
         let old = json!({"specversion": "0.3", "type": "t", "source": "s", "id": "1"});
-        assert!(read(&old).is_err());
+        assert_matches!(read(&old), Err(_));
         let nameless = json!({"specversion": "1.0", "type": "t", "source": "s"});
         let refused = read(&nameless).expect_err("no id");
         assert!(refused.message.contains("no id"), "{refused}");
         assert!(!refused.retryable);
         let broken = json!({"specversion": "1.0", "type": "t", "source": "s", "id": "1",
             "data_base64": "not base64!"});
-        assert!(read(&broken).is_err());
+        assert_matches!(read(&broken), Err(_));
     }
 }
