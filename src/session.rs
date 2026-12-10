@@ -22,7 +22,7 @@ use http::server;
 use net::http::{Request, Response};
 
 /// What the client did, as [`Session::serve_one`] reports it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     /// The client published this event — the first of a batch, where it
     /// was one. Boxed: an event's JSON value is as large as the features

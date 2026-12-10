@@ -30,7 +30,7 @@ use net::http::{Request, Response};
 use xcore::Clock;
 
 /// What Event Grid delivered.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Delivery {
     /// The abuse-protection handshake, from this origin — answered.
     Handshake(String),
