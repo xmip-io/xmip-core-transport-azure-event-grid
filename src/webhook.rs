@@ -58,13 +58,17 @@ pub fn parse(request: &Request) -> Result<(Delivery, Response)> {
     let body: Value = serde_json::from_slice(&request.body)
         .map_err(|e| protocol_error(format!("a delivery that is not JSON: {e}")))?;
     if request.header_value("aeg-event-type") == Some("SubscriptionValidation") {
-        let code = body[0]["data"]["validationCode"]
-            .as_str()
+        let code = body
+            .as_array()
+            .and_then(|events| events.first())
+            .and_then(|event| event.pointer("/data/validationCode"))
+            .and_then(Value::as_str)
             .ok_or_else(|| protocol_error("a validation with no validationCode"))?;
         let answer = json!({ "validationResponse": code }).to_string();
-        let response = Response::new(200)
-            .header("Content-Type", "application/json")
-            .body(answer.as_bytes());
+        let response = Response {
+            body: answer.into_bytes(),
+            ..Response::new(200).header("Content-Type", "application/json")
+        };
         return Ok((Delivery::Validation(code.to_string()), response));
     }
     let events = match &body {
@@ -80,10 +84,12 @@ pub fn parse(request: &Request) -> Result<(Delivery, Response)> {
 /// # Errors
 /// What `envelope::json` refuses.
 pub fn deliver(path: &str, event: &WireEvent) -> Result<Request> {
-    Ok(Request::new("POST", path)
-        .header("Content-Type", STRUCTURED)
-        .header("aeg-event-type", "Notification")
-        .body(envelope::json(event)?.to_string().as_bytes()))
+    Ok(Request {
+        body: envelope::json(event)?.to_string().into_bytes(),
+        ..Request::new("POST", path)
+            .header("Content-Type", STRUCTURED)
+            .header("aeg-event-type", "Notification")
+    })
 }
 
 /// The far end's side: the request Event Grid makes to deliver `events`
@@ -125,7 +131,7 @@ pub fn push(webhook_url: &str, request: Request, timeout: Option<Duration>) -> R
     let stream = endpoint::connect(&endpoint, timeout)?;
     let response = net::http::exchange(stream, &request)?;
     let status = response.status;
-    if (200..300).contains(&status) {
+    if http::status::succeeded(status) {
         return Ok(response);
     }
     let message = format!("the webhook answered {status}");
@@ -179,6 +185,7 @@ pub fn hear(request: &Request) -> Heard<Result<Delivery>> {
 mod tests {
     use super::*;
     use event::wire::Data;
+    use std::assert_matches;
     use transport::socket;
 
     fn event(data: &[u8]) -> WireEvent {
@@ -220,7 +227,7 @@ mod tests {
 
     #[test]
     fn what_is_not_a_delivery_is_refused_with_the_reason() {
-        assert!(parse(&Request::new("OPTIONS", "/")).is_err());
+        assert_matches!(parse(&Request::new("OPTIONS", "/")), Err(_));
         assert!(
             parse(&Request::new("POST", "/").body(b"not json"))
                 .expect_err("not JSON")
@@ -236,7 +243,7 @@ mod tests {
                 .message
                 .contains("validationCode")
         );
-        assert!(parse(&Request::new("POST", "/").body(b"{}")).is_err());
+        assert_matches!(parse(&Request::new("POST", "/").body(b"{}")), Err(_));
     }
 
     #[test]
@@ -258,7 +265,7 @@ mod tests {
             first.expect("a delivery"),
             Delivery::Events(vec![event(b"a")])
         );
-        assert!(second.is_err(), "not a delivery");
-        assert!(push("hook.local/x", one(), timeout).is_err());
+        assert_matches!(second, Err(_), "not a delivery");
+        assert_matches!(push("hook.local/x", one(), timeout), Err(_));
     }
 }

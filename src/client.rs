@@ -34,6 +34,16 @@ pub struct Client {
     connections: Connections,
 }
 
+/// Its topic key is a secret, so never shown.
+impl std::fmt::Debug for Client {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Client")
+            .field("timeout", &self.timeout)
+            .field("connections", &self.connections)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Client {
     /// Publish with `key`, one of the topic's two access keys.
     #[must_use]
@@ -67,12 +77,14 @@ impl Client {
     /// refused or could not be reached.
     pub fn publish(&self, topic_url: &str, event: &WireEvent) -> Result<()> {
         let endpoint = Endpoint::parse(topic_url)?;
-        let request = Request::new("POST", endpoint.path())
-            .query("api-version", API_VERSION)
-            .header("Host", &endpoint.authority())
-            .header(KEY_HEADER, &self.key)
-            .header("Content-Type", STRUCTURED)
-            .body(envelope::json(event)?.to_string().as_bytes());
+        let request = Request {
+            body: envelope::json(event)?.to_string().into_bytes(),
+            ..Request::new("POST", endpoint.path())
+                .query("api-version", API_VERSION)
+                .header("Host", &endpoint.authority())
+                .header(KEY_HEADER, &self.key)
+                .header("Content-Type", STRUCTURED)
+        };
         let answer = self
             .connections
             .exchange(&endpoint, self.timeout, Offer::Http11, &request)?;
@@ -94,7 +106,7 @@ pub fn judge(response: Response) -> Result<Response> {
 fn code(response: &Response) -> String {
     serde_json::from_slice::<Value>(&response.body)
         .ok()
-        .and_then(|error| error["error"]["code"].as_str().map(str::to_string))
+        .and_then(|error| error.pointer("/error/code")?.as_str().map(str::to_string))
         .unwrap_or_default()
 }
 
@@ -104,6 +116,7 @@ mod tests {
     use crate::envelope::stream;
     use crate::session::{Event, Session};
     use serde_json::json;
+    use std::assert_matches;
     use transport::socket;
 
     #[test]
@@ -111,9 +124,7 @@ mod tests {
         let (listener, address) = socket::bind_tcp("127.0.0.1:0").expect("bind");
         let far_end = std::thread::spawn(move || {
             let mut session = Session::new("key").timing_out_after(Duration::from_secs(2));
-            let events: Vec<Event> = (0..2)
-                .map(|_| session.serve_one(&listener).expect("served"))
-                .collect();
+            let events = Vec::from_fn(2, |_| session.serve_one(&listener).expect("served"));
             (session, events)
         });
         let topic = format!("http://{address}/api/events");
@@ -131,10 +142,9 @@ mod tests {
         assert_eq!(session.events(), vec![event.clone()]);
         assert_eq!(events[0], Event::Published(Box::new(event)));
         assert_eq!(events[1], Event::Refused("Unauthorized".to_string()));
-        assert!(
-            Client::new("k")
-                .publish("topic.local", &stream("s", b""))
-                .is_err()
+        assert_matches!(
+            Client::new("k").publish("topic.local", &stream("s", b"")),
+            Err(_)
         );
         assert!(
             Client::new("k")

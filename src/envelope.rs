@@ -26,12 +26,13 @@ pub const EVENT_CEILING: usize = 1024 * 1024;
 /// names, a source URL of ordinary length — so the data has the rest.
 pub const ENVELOPE: usize = 1024;
 
-/// A Stream as an event from `source`, under an identity of its own.
+/// A Stream as an event from `source`, under an identity of its own: its
+/// `data` taken, so bytes gathered for the send move in uncopied.
 #[must_use]
-pub fn stream(source: &str, data: &[u8]) -> WireEvent {
+pub fn stream(source: &str, data: impl Into<Vec<u8>>) -> WireEvent {
     let id = EventId::new(UuidV7Generator.next_u128());
     let mut event = WireEvent::new(id.to_string(), source, STREAM_TYPE);
-    event.data = Some(Data::Binary(data.to_vec()));
+    event.data = Some(Data::Binary(data.into()));
     event
 }
 
@@ -72,10 +73,11 @@ pub fn origin(event: &WireEvent) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::assert_matches;
 
     #[test]
     fn a_stream_is_written_as_the_schema_wants_it_and_reads_back_whole() {
-        let event = stream("http://topic.local/api/events", &[0, 0xff, b'\n']);
+        let event = stream("http://topic.local/api/events", [0, 0xff, b'\n']);
         let written = event.json().expect("written");
         assert_eq!(written["specversion"], "1.0");
         assert_eq!(written["type"], STREAM_TYPE);
@@ -110,13 +112,13 @@ mod tests {
         let bare = json!({"specversion": "1.0", "type": "t", "source": "s", "id": "1"});
         assert_eq!(data(&read(&bare).expect("read")), [] as [u8; 0]);
         let old = json!({"specversion": "0.3", "type": "t", "source": "s", "id": "1"});
-        assert!(read(&old).is_err());
+        assert_matches!(read(&old), Err(_));
         let nameless = json!({"specversion": "1.0", "type": "t", "source": "s"});
         let refused = read(&nameless).expect_err("no id");
         assert!(refused.message.contains("no id"), "{refused}");
         assert!(!refused.retryable);
         let broken = json!({"specversion": "1.0", "type": "t", "source": "s", "id": "1",
             "data_base64": "not base64!"});
-        assert!(read(&broken).is_err());
+        assert_matches!(read(&broken), Err(_));
     }
 }

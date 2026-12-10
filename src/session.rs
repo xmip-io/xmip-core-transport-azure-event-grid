@@ -39,6 +39,16 @@ pub struct Session {
     timeout: Option<Duration>,
 }
 
+/// The key it expects is a secret, so never shown.
+impl std::fmt::Debug for Session {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Session")
+            .field("events", &self.events.len())
+            .field("timeout", &self.timeout)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Session {
     /// Answer requests presenting `key`.
     #[must_use]
@@ -59,8 +69,8 @@ impl Session {
 
     /// Every event published so far, in order.
     #[must_use]
-    pub fn events(&self) -> Vec<WireEvent> {
-        self.events.clone()
+    pub fn events(&self) -> &[WireEvent] {
+        &self.events
     }
 
     /// Accept one connection on `listener`, answer its one request, and say
@@ -69,12 +79,7 @@ impl Session {
     /// # Errors
     /// Where the connection could not be accepted, broke, or sent nothing.
     pub fn serve_one(&mut self, listener: &TcpListener) -> Result<Event> {
-        // A far end holds no Clock: its one request counts on the
-        // operating system's.
-        let clock = std::sync::Arc::new(xcore::SystemClock);
-        server::serve_one(listener, self.timeout, clock, |request| {
-            self.answer(request)
-        })
+        server::serve_one_at_far_end(listener, self.timeout, |request| self.answer(request))
     }
 
     /// Open with the handshake at the webhook at `webhook_url`, as Event
@@ -124,11 +129,11 @@ impl Session {
             Err(e) => return refused(400, "BadRequest", &format!("Not JSON: {e}")),
         };
         let each = match &body {
-            Value::Array(each) => each.clone(),
-            one => vec![one.clone()],
+            Value::Array(each) => each.as_slice(),
+            one => std::slice::from_ref(one),
         };
         let mut published = Vec::with_capacity(each.len());
-        for value in &each {
+        for value in each {
             if value.to_string().len() > EVENT_CEILING {
                 let message = format!("An event is at most {EVENT_CEILING} bytes");
                 return refused(413, "RequestEntityTooLarge", &message);
@@ -148,9 +153,10 @@ impl Session {
 
 fn refused(status: u16, code: &str, message: &str) -> (Event, Response) {
     let body = json!({ "error": { "code": code, "message": message } });
-    let response = Response::new(status)
-        .header("Content-Type", "application/json")
-        .body(body.to_string().as_bytes());
+    let response = Response {
+        body: body.to_string().into_bytes(),
+        ..Response::new(status).header("Content-Type", "application/json")
+    };
     (Event::Refused(code.to_string()), response)
 }
 
@@ -178,7 +184,7 @@ mod tests {
         assert_eq!(taken, Event::Published(Box::new(event.clone())));
         let batch = Value::Array(vec![written.clone(), written]).to_string();
         let (taken, _) = session.answer(&publish("key", batch.as_bytes()));
-        assert_eq!(taken, Event::Published(Box::new(event.clone())));
+        assert_eq!(taken, Event::Published(Box::new(event)));
         assert_eq!(session.events().len(), 3);
         let (taken, response) = session.answer(&publish("wrong", b"{}"));
         assert_eq!(
@@ -192,7 +198,7 @@ mod tests {
         assert_eq!(response.status, 400);
         let (_, response) = session.answer(&publish("key", br#"{"specversion":"0.3"}"#));
         assert_eq!(response.status, 400);
-        let too_big = envelope::json(&stream("s", &vec![0; EVENT_CEILING]))
+        let too_big = envelope::json(&stream("s", vec![0; EVENT_CEILING]))
             .expect("written")
             .to_string();
         let (taken, response) = session.answer(&publish("key", too_big.as_bytes()));

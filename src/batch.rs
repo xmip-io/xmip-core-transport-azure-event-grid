@@ -21,16 +21,16 @@ use transport::together::together;
 use transport::{Acknowledgement, Refusal, Verdict};
 
 /// What Event Grid is answered where every event was accepted.
-pub const ACCEPTED: u16 = 200;
+pub(crate) const ACCEPTED: u16 = 200;
 
 /// What Event Grid is answered where an event was refused and no sender
 /// went unidentified: `400 Bad Request`, which it does not retry.
-pub const REFUSED: u16 = 400;
+pub(crate) const REFUSED: u16 = 400;
 
 /// One acknowledgement for each of `events` events, all answering
 /// `reply` once the last has its verdict (`transport::together`).
 #[must_use]
-pub fn acknowledgements(reply: Reply, events: usize) -> Vec<Acknowledgement> {
+pub(crate) fn acknowledgements(reply: Reply, events: usize) -> Vec<Acknowledgement> {
     together(
         events,
         |_, _| Ok(()),
@@ -40,7 +40,7 @@ pub fn acknowledgements(reply: Reply, events: usize) -> Vec<Acknowledgement> {
             let Some(verdicts) = verdicts.iter().copied().collect::<Option<Vec<_>>>() else {
                 return Ok(());
             };
-            reply.answer(&Response::new(status(&verdicts)))
+            reply.answer(Response::new(status(&verdicts)))
         },
     )
 }
@@ -51,7 +51,7 @@ pub fn acknowledgements(reply: Reply, events: usize) -> Vec<Acknowledgement> {
 /// otherwise — statuses Event Grid does not retry, where its `403` and
 /// `422` it would; [`ACCEPTED`] where every one was.
 #[must_use]
-pub fn status(verdicts: &[Verdict]) -> u16 {
+pub(crate) fn status(verdicts: &[Verdict]) -> u16 {
     if verdicts.contains(&Verdict::Failed) {
         return server::FAILED;
     }
