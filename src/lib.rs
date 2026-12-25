@@ -301,7 +301,11 @@ impl Transport for EventGridTransport {
                     acknowledgement,
                 )
                 .with_record(&["event-grid", &event.source, &event.id]);
-                sender.clone().on(arrived)
+                let mut source = sender.clone();
+                if let Some(media) = event.data_content_type {
+                    source = source.payload(media);
+                }
+                source.on(arrived)
             })
             .collect())
     }
