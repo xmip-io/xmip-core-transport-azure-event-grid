@@ -284,18 +284,24 @@ impl Transport for EventGridTransport {
             webhook::hear(&request).map(|delivery| (delivery, sender))
         })?;
         let (delivery, sender) = delivery;
-        let carried = carried(delivery?);
+        let Delivery::Events(events) = delivery? else {
+            return Ok(Vec::new());
+        };
         let Some(reply) = reply else {
             return Ok(Vec::new());
         };
-        let acknowledgements = batch::acknowledgements(reply, carried.len());
-        Ok(carried
+        let acknowledgements = batch::acknowledgements(reply, events.len());
+        Ok(events
             .into_iter()
             .zip(acknowledgements)
-            .map(|((origin, data), acknowledgement)| {
-                sender
-                    .clone()
-                    .on(Arrived::whole(origin, data, acknowledgement))
+            .map(|(event, acknowledgement)| {
+                let arrived = Arrived::whole(
+                    envelope::origin(&event),
+                    envelope::data(&event),
+                    acknowledgement,
+                )
+                .with_record(&["event-grid", &event.source, &event.id]);
+                sender.clone().on(arrived)
             })
             .collect())
     }
