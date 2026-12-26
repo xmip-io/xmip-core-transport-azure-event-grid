@@ -299,8 +299,7 @@ impl Transport for EventGridTransport {
                     envelope::origin(&event),
                     envelope::data(&event),
                     acknowledgement,
-                )
-                .with_record(&["event-grid", &event.source, &event.id]);
+                );
                 let mut source = sender.clone();
                 if let Some(media) = event.data_content_type {
                     source = source.payload(media);
@@ -452,6 +451,8 @@ mod tests {
         let mut arrived = hook.receive().expect("received");
         assert_eq!(arrived.len(), 2);
         assert!(arrived.iter().all(Arrived::defers));
+        // The publisher chose source and id, so they are no record.
+        assert!(arrived.iter().all(|one| one.source_record().is_none()));
         let second = arrived.pop().expect("second");
         arrived.pop().expect("first").taken().expect("accepted");
         assert!(!grid.is_finished(), "no answer before the last verdict");
