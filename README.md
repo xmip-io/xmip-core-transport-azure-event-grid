@@ -19,7 +19,7 @@ A Receive Location keeps its listener at its `listen` address, bound as its tran
 Event Grid waits on its connection for the answer to a delivery until the runtime's whole receive cycle has ended for every event in it (runtime-model section 5; `batch::status`):
 
 - **Every event accepted**: `200`.
-- **Any failed**: `503`, and Event Grid delivers the whole batch again by its retry policy; events of it already accepted arrive twice, at least once and never a loss.
+- **Any failed**: `503`, and Event Grid delivers the whole batch again by its retry policy. The runtime publishes a batch in one write or not at all (`Arrived::batched`), so no event of it was published and each is new when it returns.
 - **Otherwise, any refused**: `401` (a sender not identified) or `400`, the statuses Event Grid does not retry for a webhook (its `403` and `422` it would), so the batch is not delivered again: its accepted events are Xmip's and its refused ones refused for good.
 
 No round trip is added: the answer is the one Event Grid always waited for, only later. A node that dies after its Ledger has the events and before it answers is delivered the batch again. The event's `source` and `id` are its publisher's choice, which Event Grid does not check, so they are no record of what was received (`Arrived::with_record`). Until 2026-12-25 they were, and a second event under a pair already seen was accepted and lost.

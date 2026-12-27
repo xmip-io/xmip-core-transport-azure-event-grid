@@ -304,7 +304,7 @@ impl Transport for EventGridTransport {
                 if let Some(media) = event.data_content_type {
                     source = source.payload(media);
                 }
-                source.on(arrived)
+                source.on(arrived.batched())
             })
             .collect())
     }

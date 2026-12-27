@@ -4,8 +4,8 @@
 //! all of it, while each event is a Stream of its own with its own
 //! verdict. The answer is written once the last of them has its verdict
 //! ([`status`]): `200` where every one was accepted; `503` where any
-//! failed — Event Grid then delivers the whole batch again, and the events
-//! already accepted arrive twice: at-least-once, never a loss; otherwise,
+//! failed — Event Grid then delivers the whole batch again, and the runtime
+//! published none of it (`Arrived::batched`); otherwise,
 //! where any was refused, a status Event Grid does not retry for a webhook
 //! (Azure Event Grid, *Delivery and retry*: `400`, `401` and `413` are not
 //! retried), so the batch is not delivered again: its accepted events are
