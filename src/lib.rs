@@ -176,8 +176,7 @@ impl EventGridTransport {
     /// Where the secret is not set, or is not a password, or its presenter
     /// refuses it.
     pub fn client(&self) -> Result<Client> {
-        let secure = net::Endpoint::parse(&self.topic_url).is_ok_and(|topic| topic.secure());
-        let channel = transport::Channel::protected_if(secure);
+        let channel = http::endpoint::channel(&net::Endpoint::parse(&self.topic_url)?);
         let presenting = self.presenting.as_ref();
         let framed = transport::Frame::Key;
         let said = transport::presenting::said_in(presenting, framed, "", &channel, self.name())?;
@@ -313,6 +312,10 @@ impl Transport for EventGridTransport {
         transport::Sending::Gathered(
             "one Event Grid event carries the whole body inside its JSON envelope",
         )
+    }
+
+    fn taking(&self) -> transport::Taking {
+        transport::Taking::Whole("a delivery is one request, its JSON read whole")
     }
 
     fn send_from(&self, target: &str, outgoing: transport::Outgoing<'_>) -> Result<()> {

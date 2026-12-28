@@ -73,10 +73,14 @@ impl Client {
     /// Publish `event` to the topic at `topic_url`.
     ///
     /// # Errors
-    /// Where the URL is not HTTP, the event cannot be written, or the topic
-    /// refused or could not be reached.
+    /// Where the URL is not HTTP, the topic key would go to it in the clear
+    /// ([`http::endpoint::guarded`]), the event cannot be written, or the
+    /// topic refused or could not be reached.
     pub fn publish(&self, topic_url: &str, event: &WireEvent) -> Result<()> {
         let endpoint = Endpoint::parse(topic_url)?;
+        if !self.key.is_empty() {
+            http::endpoint::guarded(&endpoint, "a topic key")?;
+        }
         let request = Request {
             body: envelope::json(event)?.to_string().into_bytes(),
             ..Request::new("POST", endpoint.path())
@@ -118,6 +122,19 @@ mod tests {
     use serde_json::json;
     use std::assert_matches;
     use transport::socket;
+
+    #[test]
+    fn a_topic_key_goes_to_no_topic_in_the_clear() {
+        let topic = "http://topic.example/api/events";
+        let refused = Client::new("drawn")
+            .publish(topic, &stream(topic, b"x"))
+            .expect_err("in the clear");
+        assert!(
+            refused.message.contains("topic.example is clear"),
+            "{refused}"
+        );
+        assert!(!refused.message.contains("drawn"), "{refused}");
+    }
 
     #[test]
     fn a_publish_reaches_a_session_and_a_wrong_key_is_refused_with_the_code() {
