@@ -67,7 +67,7 @@ pub fn parse(request: &Request) -> Result<(Delivery, Response)> {
         let answer = json!({ "validationResponse": code }).to_string();
         let response = Response {
             body: answer.into_bytes(),
-            ..Response::new(200).header("Content-Type", "application/json")
+            ..Response::new(200).header(codec::header::CONTENT_TYPE, codec::mime::JSON)
         };
         return Ok((Delivery::Validation(code.to_string()), response));
     }
@@ -87,7 +87,7 @@ pub fn deliver(path: &str, event: &WireEvent) -> Result<Request> {
     Ok(Request {
         body: envelope::json(event)?.to_string().into_bytes(),
         ..Request::new("POST", path)
-            .header("Content-Type", STRUCTURED)
+            .header(codec::header::CONTENT_TYPE, STRUCTURED)
             .header("aeg-event-type", "Notification")
     })
 }
@@ -101,7 +101,10 @@ pub fn deliver(path: &str, event: &WireEvent) -> Result<Request> {
 pub(crate) fn deliver_batch(path: &str, events: &[WireEvent]) -> Result<Request> {
     let batch: Vec<Value> = events.iter().map(envelope::json).collect::<Result<_>>()?;
     Ok(Request::new("POST", path)
-        .header("Content-Type", event::json_format::JSON_BATCH_FORMAT)
+        .header(
+            codec::header::CONTENT_TYPE,
+            event::json_format::JSON_BATCH_FORMAT,
+        )
         .header("aeg-event-type", "Notification")
         .body(Value::Array(batch).to_string().as_bytes()))
 }
@@ -127,7 +130,7 @@ pub fn push(webhook_url: &str, request: Request, timeout: Option<Duration>) -> R
         path: endpoint.path().to_string(),
         ..request
     }
-    .header("Host", &endpoint.authority());
+    .header(codec::header::HOST, &endpoint.authority());
     let stream = endpoint::connect(&endpoint, timeout)?;
     let response = net::http::exchange(stream, &request)?;
     let status = response.status;

@@ -155,7 +155,7 @@ fn refused(status: u16, code: &str, message: &str) -> (Event, Response) {
     let body = json!({ "error": { "code": code, "message": message } });
     let response = Response {
         body: body.to_string().into_bytes(),
-        ..Response::new(status).header("Content-Type", "application/json")
+        ..Response::new(status).header(codec::header::CONTENT_TYPE, codec::mime::JSON)
     };
     (Event::Refused(code.to_string()), response)
 }
@@ -170,7 +170,7 @@ mod tests {
         Request::new("POST", "/api/events")
             .query("api-version", API_VERSION)
             .header(KEY_HEADER, key)
-            .header("Content-Type", STRUCTURED)
+            .header(codec::header::CONTENT_TYPE, STRUCTURED)
             .body(body)
     }
 

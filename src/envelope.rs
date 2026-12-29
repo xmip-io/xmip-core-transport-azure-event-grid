@@ -97,7 +97,7 @@ mod tests {
     #[test]
     fn another_publishers_data_is_read_and_what_is_not_an_event_is_refused() {
         let text = json!({"specversion": "1.0", "type": "t", "source": "s", "id": "1",
-            "datacontenttype": "text/plain", "data": "hi"});
+            "datacontenttype": codec::mime::PLAIN_TEXT, "data": "hi"});
         assert_eq!(data(&read(&text).expect("read")), b"hi");
         let untyped =
             json!({"specversion": "1.0", "type": "t", "source": "s", "id": "1", "data": "hi"});

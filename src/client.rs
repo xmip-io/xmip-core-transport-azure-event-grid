@@ -85,9 +85,9 @@ impl Client {
             body: envelope::json(event)?.to_string().into_bytes(),
             ..Request::new("POST", endpoint.path())
                 .query("api-version", API_VERSION)
-                .header("Host", &endpoint.authority())
+                .header(codec::header::HOST, &endpoint.authority())
                 .header(KEY_HEADER, &self.key)
-                .header("Content-Type", STRUCTURED)
+                .header(codec::header::CONTENT_TYPE, STRUCTURED)
         };
         let answer = self
             .connections
