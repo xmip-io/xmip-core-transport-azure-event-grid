@@ -184,22 +184,16 @@ impl EventGridTransport {
             Some(key) => key,
             None => transport::presenting::presented(presenting, &self.key, self.name())?,
         };
-        let client = Client::new(&key).sharing(self.connections.clone());
-        Ok(match self.timeout {
-            Some(timeout) => client.timing_out_after(timeout),
-            None => client,
-        })
+        Ok(Client::new(&key)
+            .sharing(self.connections.clone())
+            .timing_out_after(self.timeout))
     }
 
     /// A far end that expects this transport's key, for a test or the
     /// System Tests to run on loopback.
     #[must_use]
     pub fn session(&self) -> Session {
-        let session = Session::new(&self.key);
-        match self.timeout {
-            Some(timeout) => session.timing_out_after(timeout),
-            None => session,
-        }
+        Session::new(&self.key).timing_out_after(self.timeout)
     }
 
     /// Bind the webhook and report the address actually assigned.

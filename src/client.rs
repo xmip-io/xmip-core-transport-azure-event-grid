@@ -55,10 +55,11 @@ impl Client {
         }
     }
 
-    /// Give up on an endpoint that stops answering after `timeout`.
+    /// Give up on an endpoint that stops answering after `timeout`; wait
+    /// as long as the connection does where it is `None`.
     #[must_use]
-    pub const fn timing_out_after(mut self, timeout: Duration) -> Self {
-        self.timeout = Some(timeout);
+    pub const fn timing_out_after(mut self, timeout: Option<Duration>) -> Self {
+        self.timeout = timeout;
         self
     }
 
@@ -140,14 +141,14 @@ mod tests {
     fn a_publish_reaches_a_session_and_a_wrong_key_is_refused_with_the_code() {
         let (listener, address) = socket::bind_tcp("127.0.0.1:0").expect("bind");
         let far_end = std::thread::spawn(move || {
-            let mut session = Session::new("key").timing_out_after(Duration::from_secs(2));
+            let mut session = Session::new("key").timing_out_after(Some(Duration::from_secs(2)));
             let events = Vec::from_fn(2, |_| session.serve_one(&listener).expect("served"));
             (session, events)
         });
         let topic = format!("http://{address}/api/events");
         let event = stream(&topic, b"UNA:+.? '");
         Client::new("key")
-            .timing_out_after(Duration::from_secs(2))
+            .timing_out_after(Some(Duration::from_secs(2)))
             .publish(&topic, &event)
             .expect("published");
         let refused = Client::new("wrong")
